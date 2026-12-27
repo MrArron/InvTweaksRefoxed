@@ -20,7 +20,7 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q xvfb imagemagick libgl1-mesa-dri libglx-mesa0 libegl1 mesa-vulkan-drivers
       - run: chmod +x gradlew && ./gradlew classes gametestClasses --console=plain
       - name: Run server and bot
-        env: { LIBGL_ALWAYS_SOFTWARE: '1', SDL_AUDIODRIVER: dummy, ALSOFT_DRIVERS: 'null' }
+        env: { LIBGL_ALWAYS_SOFTWARE: '1', SDL_VIDEO_FORCE_EGL: '1', SDL_VIDEO_X11_FORCE_EGL: '1', SDL_AUDIODRIVER: dummy, ALSOFT_DRIVERS: 'null' }
         run: |
           D=${{ matrix.dir }}; mkdir -p $D run-bot/config shots
           echo eula=true > $D/eula.txt; echo '[]' > $D/ops.json
@@ -31,8 +31,9 @@ jobs:
           for i in $(seq 120); do grep -q 'Done (' $D/logs/latest.log 2>/dev/null && break; sleep 2; done
           export DISPLAY=:99; Xvfb :99 -screen 0 1280x720x24 +extension GLX & sleep 2
           (while sleep 1; do DISPLAY=:99 import -window root shots/$(date +%s).png 2>/dev/null; done) & S=$!
+          (while sleep 5; do grep -q 'Failed to create backend OpenGL' run-bot/logs/latest.log 2>/dev/null && pkill -f net.neoforged.devlaunch.Main; done) & W=$!
           DISPLAY=:99 timeout 900 ./gradlew ${{ matrix.bot }} --console=plain > bot.out 2>&1 || true
-          kill $S; sleep 5; cat $D/ittest-results.txt || { tail -100 bot.out; exit 2; }
+          kill $S $W; sleep 5; cat $D/ittest-results.txt || { tail -100 bot.out; exit 2; }
           grep -q '^ITTEST SUMMARY' $D/ittest-results.txt && ! grep -q '^FAIL ' $D/ittest-results.txt
       - if: always()
         run: grep -nE 'ERROR|FATAL|Exception' run-bot/logs/latest.log ${{ matrix.dir }}/logs/latest.log | head -40 || true
