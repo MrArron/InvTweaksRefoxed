@@ -3,6 +3,8 @@
   "key.invtweaks_sort_player.desc": "Sort Player Inventory",
   "key.invtweaks_sort_inventory.desc": "Sort External Inventory",
   "key.invtweaks_sort_either.desc": "Sort Inventory Under Cursor",
+  "invtweaks.button.sort.columns": "Sort in columns",
+  "invtweaks.button.sort.rows": "Sort in rows",
   "invtweaks.button.quick_stack.to_container": "Quick stack into container\nShift-click: move everything",
   "invtweaks.button.quick_stack.to_player": "Quick stack into inventory\nShift-click: move everything"
 }

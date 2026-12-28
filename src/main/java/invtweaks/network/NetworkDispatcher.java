@@ -16,6 +16,7 @@ public class NetworkDispatcher {
                 .optional()
                 .playToServer(PacketSortInv.TYPE, PacketSortInv.CODEC, PacketSortInv::handle)
                 .playToServer(PacketSortOrdered.TYPE, PacketSortOrdered.CODEC, PacketSortOrdered::handle)
+                .playToServer(PacketSortLayout.TYPE, PacketSortLayout.CODEC, PacketSortLayout::handle)
                 .playToServer(PacketQuickStack.TYPE, PacketQuickStack.CODEC, PacketQuickStack::handle)
                 .playToServer(PacketUpdateConfig.TYPE, PacketUpdateConfig.CODEC, PacketUpdateConfig::handle);
     }

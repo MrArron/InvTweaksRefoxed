@@ -3,7 +3,6 @@ package invtweaks.util;
 import com.google.common.base.Equivalence;
 import com.google.common.collect.Streams;
 import it.unimi.dsi.fastutil.ints.IntArrays;
-import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.Slot;
@@ -158,14 +157,6 @@ public class Utils {
     public static IntStream directedRangeInclusive(int start, int end) {
         return IntStream.iterate(start, v -> (start > end ? v - 1 : v + 1))
                 .limit(Math.abs(end - start) + 1);
-    }
-
-    public static Map<Equivalence.Wrapper<ItemStack>, Set<Slot>> gatheredSlots(Iterable<Slot> iterable) {
-        return Streams.stream(iterable)
-                .collect(Collectors.groupingBy(
-                        slot -> STACKABLE.wrap(slot.getItem().copy()),
-                        LinkedHashMap::new,
-                        Collectors.toCollection(ObjectLinkedOpenHashSet::new)));
     }
 
     public static List<ItemStack> condensed(Iterable<ItemStack> iterable) {

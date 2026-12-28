@@ -1,8 +1,6 @@
 package invtweaks.util;
 
 import com.google.common.base.Equivalence;
-import com.google.common.collect.BiMap;
-import com.google.common.collect.HashBiMap;
 import invtweaks.InvTweaksMod;
 import invtweaks.config.Category;
 import invtweaks.config.ContOverride;
@@ -10,7 +8,6 @@ import invtweaks.config.InvTweaksConfig;
 import invtweaks.config.Ruleset;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
@@ -20,12 +17,14 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.BundleItem;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.transfer.item.ResourceHandlerSlot;
 
 import org.jspecify.annotations.Nullable;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.IntPredicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -34,6 +33,10 @@ public class Sorting {
     }
 
     public static void executeSort(Player player, boolean isPlayerSort, String screenClass, Comparator<ItemStack> order) {
+        executeSort(player, isPlayerSort, screenClass, order, SortLayout.DEFAULT);
+    }
+
+    public static void executeSort(Player player, boolean isPlayerSort, String screenClass, Comparator<ItemStack> order, SortLayout layout) {
         if (InvTweaksConfig.isDebugEnabled()) {
             InvTweaksMod.LOGGER.debug("Sorting {} in screen {}", isPlayerSort ? "player inventory" : "container", screenClass);
         }
@@ -52,9 +55,9 @@ public class Sorting {
                 return;
             }
             if (player instanceof ServerPlayer serverPlayer) {
-                inventorySortServer(serverPlayer, validSlots, order);
+                inventorySortServer(serverPlayer, validSlots, order, layout);
             } else {
-                inventorySortClient(player, validSlots, order);
+                inventorySortClient(player, validSlots, order, layout);
             }
         }
     }
@@ -89,17 +92,6 @@ public class Sorting {
         return Collections.binarySearch(lockedSlots, index) >= 0;
     }
 
-    private static IntList unlocked(IntList slots, IntList lockedSlots) {
-        IntList result = new IntArrayList(slots.size());
-        for (int i = 0; i < slots.size(); i++) {
-            int index = slots.getInt(i);
-            if (!isLocked(lockedSlots, index)) {
-                result.add(index);
-            }
-        }
-        return result;
-    }
-
     public static List<Slot> externalSlots(Player player, String screenClass) {
         AbstractContainerMenu cont = player.containerMenu;
         if (cont == player.inventoryMenu) {
@@ -126,40 +118,50 @@ public class Sorting {
     }
 
     public static void playerSortClient(Player player, Map<String, Category> cats, Ruleset rules, IntList lockedSlots, Comparator<ItemStack> order) {
-        Inventory inv = player.getInventory();
-        MultiPlayerGameMode gameMode = Minecraft.getInstance().gameMode;
-        if (gameMode == null) {
-            return;
-        }
         Int2ObjectMap<Slot> indexToSlot = player.containerMenu.slots.stream()
                 .filter(Utils::isPlayerSlot)
                 .filter(slot -> 0 <= slot.getSlotIndex() && slot.getSlotIndex() < Inventory.INVENTORY_SIZE)
+                .filter(slot -> !isLocked(lockedSlots, slot.getSlotIndex()))
                 .collect(Collectors.toMap(Slot::getSlotIndex, Function.identity(), (u, v) -> u, Int2ObjectOpenHashMap::new));
+        sortByClicks(player, List.copyOf(indexToSlot.values()), order, stacks -> {
+            Map<Slot, ItemStack> result = new HashMap<>();
+            assignPlayerStacks(stacks, cats, rules, indexToSlot::containsKey)
+                    .forEach((index, stack) -> result.put(indexToSlot.get(index.intValue()), stack));
+            return result;
+        });
+    }
 
-        Map<Equivalence.Wrapper<ItemStack>, Set<Slot>> gatheredSlots = Utils.gatheredSlots(() ->
-                IntStream.range(0, inv.getNonEquipmentItems().size())
-                        .filter(idx -> !isLocked(lockedSlots, idx) && !inv.getNonEquipmentItems().get(idx).isEmpty())
-                        .mapToObj(indexToSlot::get)
-                        .filter(slot -> slot != null && slot.hasItem())
-                        .iterator());
-        List<Equivalence.Wrapper<ItemStack>> stackWs = new ArrayList<>(gatheredSlots.keySet());
-        stackWs.sort(Comparator.comparing(Equivalence.Wrapper::get, order));
+    private static Map<Integer, ItemStack> assignPlayerStacks(List<ItemStack> sortedStacks, Map<String, Category> cats, Ruleset rules, IntPredicate usable) {
+        Map<Integer, ItemStack> result = new HashMap<>();
+        LinkedList<ItemStack> stacks = new LinkedList<>(sortedStacks);
 
         for (Map.Entry<String, Category> ent : cats.entrySet()) {
-            List<Slot> targets = unlocked(rules.slots(ent.getKey()), lockedSlots).intStream()
-                    .mapToObj(indexToSlot::get)
-                    .filter(Objects::nonNull)
-                    .collect(Collectors.toCollection(ArrayList::new));
-            processCategoryClient(player, gameMode, gatheredSlots, stackWs, ent.getValue(), targets.listIterator());
+            Category cat = ent.getValue();
+            int[] targets = rules.slots(ent.getKey()).intStream().filter(usable).toArray();
+            List<ItemStack> matching = new ArrayList<>();
+            Iterator<ItemStack> it = stacks.iterator();
+            while (it.hasNext() && matching.size() < targets.length) {
+                ItemStack stack = it.next();
+                if (cat.checkStack(stack) >= 0) {
+                    matching.add(stack);
+                    it.remove();
+                }
+            }
+            matching.sort(Comparator.comparingInt(cat::checkStack));
+            for (int i = 0; i < matching.size(); i++) {
+                result.put(targets[i], matching.get(i));
+            }
         }
 
-        List<Slot> fallback = rules.fallbackSlots().intStream()
-                .filter(idx -> !isLocked(lockedSlots, idx))
-                .distinct()
-                .mapToObj(indexToSlot::get)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toCollection(ArrayList::new));
-        processCategoryClient(player, gameMode, gatheredSlots, stackWs, null, fallback.listIterator());
+        for (int idx : rules.fallbackSlots()) {
+            if (stacks.isEmpty()) {
+                break;
+            }
+            if (usable.test(idx) && !result.containsKey(idx)) {
+                result.put(idx, stacks.removeFirst());
+            }
+        }
+        return result;
     }
 
     public static void playerSortServer(ServerPlayer player, Map<String, Category> cats, Ruleset rules, IntList lockedSlots, Comparator<ItemStack> order) {
@@ -172,40 +174,13 @@ public class Sorting {
                 .filter(stack -> !stack.isEmpty())
                 .iterator());
         stacks.sort(order);
-        stacks = new LinkedList<>(stacks);
 
         for (int i = 0; i < items.size(); ++i) {
             if (!isLocked(lockedSlots, i)) {
                 items.set(i, ItemStack.EMPTY);
             }
         }
-
-        for (Map.Entry<String, Category> ent : cats.entrySet()) {
-            Category cat = ent.getValue();
-            IntList targets = unlocked(rules.slots(ent.getKey()), lockedSlots);
-            List<ItemStack> matching = new ArrayList<>();
-            Iterator<ItemStack> it = stacks.iterator();
-            while (it.hasNext() && matching.size() < targets.size()) {
-                ItemStack stack = it.next();
-                if (cat.checkStack(stack) >= 0) {
-                    matching.add(stack);
-                    it.remove();
-                }
-            }
-            matching.sort(Comparator.comparingInt(cat::checkStack));
-            for (int i = 0; i < matching.size(); i++) {
-                items.set(targets.getInt(i), matching.get(i));
-            }
-        }
-
-        for (int idx : rules.fallbackSlots()) {
-            if (stacks.isEmpty()) {
-                break;
-            }
-            if (!isLocked(lockedSlots, idx) && items.get(idx).isEmpty()) {
-                items.set(idx, stacks.removeFirst());
-            }
-        }
+        assignPlayerStacks(stacks, cats, rules, idx -> !isLocked(lockedSlots, idx)).forEach(items::set);
 
         if (!Utils.totals(before).equals(Utils.totals(items))) {
             for (int i = 0; i < before.size(); i++) {
@@ -215,43 +190,23 @@ public class Sorting {
         }
     }
 
-    public static void inventorySortClient(Player player, List<Slot> validSlots, Comparator<ItemStack> order) {
-        MultiPlayerGameMode gameMode = Minecraft.getInstance().gameMode;
-        if (gameMode == null) {
-            return;
-        }
-        Map<Equivalence.Wrapper<ItemStack>, Set<Slot>> gatheredSlots = Utils.gatheredSlots(() -> validSlots.stream()
-                .filter(Slot::hasItem)
-                .iterator());
-        List<Equivalence.Wrapper<ItemStack>> stackWs = new ArrayList<>(gatheredSlots.keySet());
-        stackWs.sort(Comparator.comparing(Equivalence.Wrapper::get, order));
-
-        ListIterator<Slot> toIt = validSlots.listIterator();
-        for (Equivalence.Wrapper<ItemStack> stackW : stackWs) {
-            BiMap<Slot, Slot> displaced = HashBiMap.create();
-            pushToSlots(player, gameMode, gatheredSlots.get(stackW).iterator(), toIt, displaced);
-            applyDisplaced(gatheredSlots, displaced);
-        }
+    public static void inventorySortClient(Player player, List<Slot> validSlots, Comparator<ItemStack> order, SortLayout layout) {
+        sortByClicks(player, validSlots, order, stacks -> {
+            List<Placement> placements = placements(validSlots, stacks, layout);
+            return placements == null ? null : placements.stream().collect(Collectors.toMap(Placement::slot, Placement::stack));
+        });
     }
 
-    public static void inventorySortServer(ServerPlayer serverPlayer, List<Slot> validSlots, Comparator<ItemStack> order) {
+    public static void inventorySortServer(ServerPlayer serverPlayer, List<Slot> validSlots, Comparator<ItemStack> order, SortLayout layout) {
         List<ItemStack> stacks = Utils.condensed(() -> validSlots.stream()
                 .map(Slot::getItem)
                 .filter(stack -> !stack.isEmpty())
                 .iterator());
         stacks.sort(order);
 
-        List<Placement> placements = new ArrayList<>();
-        Iterator<Slot> slotIt = validSlots.iterator();
-        for (ItemStack stack : stacks) {
-            ItemStack remaining = stack.copy();
-            while (!remaining.isEmpty()) {
-                Slot slot = nextAcceptingSlot(slotIt, remaining);
-                if (slot == null) {
-                    return;
-                }
-                placements.add(new Placement(slot, remaining.split(slot.getMaxStackSize(remaining))));
-            }
+        List<Placement> placements = placements(validSlots, stacks, layout);
+        if (placements == null) {
+            return;
         }
 
         List<ItemStack> before = Utils.snapshot(validSlots);
@@ -266,6 +221,67 @@ public class Sorting {
     private record Placement(Slot slot, ItemStack stack) {
     }
 
+    private static @Nullable List<Placement> placements(List<Slot> validSlots, List<ItemStack> sortedStacks, SortLayout layout) {
+        List<Placement> arranged = layout == SortLayout.DEFAULT ? null : layoutPlacements(validSlots, sortedStacks, layout);
+        if (arranged != null) {
+            return arranged;
+        }
+        List<Placement> placements = new ArrayList<>();
+        Iterator<Slot> slotIt = validSlots.iterator();
+        for (ItemStack stack : sortedStacks) {
+            ItemStack remaining = stack.copy();
+            while (!remaining.isEmpty()) {
+                Slot slot = nextAcceptingSlot(slotIt, remaining);
+                if (slot == null) {
+                    return null;
+                }
+                placements.add(new Placement(slot, remaining.split(slot.getMaxStackSize(remaining))));
+            }
+        }
+        return placements;
+    }
+
+    private static @Nullable List<Placement> layoutPlacements(List<Slot> validSlots, List<ItemStack> sortedStacks, SortLayout layout) {
+        SlotGrid grid = SlotGrid.of(validSlots);
+        if (grid == null || sortedStacks.size() > validSlots.size()) {
+            return null;
+        }
+        Map<Equivalence.Wrapper<ItemStack>, List<ItemStack>> groups = new LinkedHashMap<>();
+        sortedStacks.forEach(stack -> groups.computeIfAbsent(Utils.STACKABLE.wrap(stack), key -> new ArrayList<>()).add(stack));
+        List<int[]> arranged = layout.arrange(grid.rows(), grid.cols(), groups.values().stream().mapToInt(List::size).toArray());
+
+        List<Placement> placements = new ArrayList<>();
+        Iterator<int[]> targets = arranged.iterator();
+        for (List<ItemStack> group : groups.values()) {
+            int[] indices = targets.next();
+            for (int i = 0; i < indices.length; i++) {
+                Slot slot = grid.slots().get(indices[i]);
+                ItemStack stack = group.get(i);
+                if (!slot.mayPlace(stack) || slot.getMaxStackSize(stack) < stack.getCount()) {
+                    return null;
+                }
+                placements.add(new Placement(slot, stack.copy()));
+            }
+        }
+        return placements;
+    }
+
+    /** Container slots that form a full rectangle on the screen, in row-major order. */
+    public record SlotGrid(List<Slot> slots, int rows, int cols) {
+        public static @Nullable SlotGrid of(List<Slot> slots) {
+            int rows = (int) slots.stream().mapToInt(slot -> slot.y).distinct().count();
+            int cols = (int) slots.stream().mapToInt(slot -> slot.x).distinct().count();
+            long positions = slots.stream().map(slot -> List.of(slot.x, slot.y)).distinct().count();
+            if (rows < 2 || cols < 2 || rows * cols != slots.size() || positions != slots.size()) {
+                return null;
+            }
+            List<Slot> ordered = slots.stream()
+                    .sorted(Comparator.<Slot>comparingInt(slot -> slot.y).thenComparingInt(slot -> slot.x))
+                    .toList();
+            return new SlotGrid(ordered, rows, cols);
+        }
+    }
+
     private static @Nullable Slot nextAcceptingSlot(Iterator<Slot> slotIt, ItemStack stack) {
         while (slotIt.hasNext()) {
             Slot slot = slotIt.next();
@@ -276,78 +292,98 @@ public class Sorting {
         return null;
     }
 
-    private static void processCategoryClient(
-            Player player,
-            MultiPlayerGameMode gameMode,
-            Map<Equivalence.Wrapper<ItemStack>, Set<Slot>> gatheredSlots,
-            List<Equivalence.Wrapper<ItemStack>> stackWs,
-            @Nullable Category cat,
-            ListIterator<Slot> toIt) {
-        List<Equivalence.Wrapper<ItemStack>> categoryStacks = cat == null
-                ? new ArrayList<>(stackWs)
-                : stackWs.stream()
-                .filter(stackW -> cat.checkStack(stackW.get()) >= 0)
-                .sorted(Comparator.comparingInt(stackW -> cat.checkStack(stackW.get())))
-                .collect(Collectors.toCollection(ArrayList::new));
-
-        for (Equivalence.Wrapper<ItemStack> stackW : categoryStacks) {
-            BiMap<Slot, Slot> displaced = HashBiMap.create();
-            pushToSlots(player, gameMode, gatheredSlots.get(stackW).iterator(), toIt, displaced);
-            applyDisplaced(gatheredSlots, displaced);
-        }
-        stackWs.removeIf(stackW -> gatheredSlots.get(stackW).isEmpty());
-        gatheredSlots.values().removeIf(Set::isEmpty);
-    }
-
-    private static void applyDisplaced(Map<Equivalence.Wrapper<ItemStack>, Set<Slot>> gatheredSlots, BiMap<Slot, Slot> displaced) {
-        for (Map.Entry<Slot, Slot> pair : displaced.entrySet()) {
-            Set<Slot> slots = gatheredSlots.get(Utils.STACKABLE.wrap(pair.getValue().getItem()));
-            slots.remove(pair.getKey());
-            slots.add(pair.getValue());
-        }
-    }
-
-    private static boolean isFull(Slot slot) {
-        return slot.getItem().getCount() >= Math.min(slot.getMaxStackSize(), slot.getItem().getMaxStackSize());
-    }
-
-    private static void pushToSlots(Player player, MultiPlayerGameMode gameMode, Iterator<Slot> originIt, ListIterator<Slot> destinationIt, BiMap<Slot, Slot> displaced) {
-        if (!destinationIt.hasNext()) {
+    private static void sortByClicks(Player player, List<Slot> slots, Comparator<ItemStack> order, Function<List<ItemStack>, @Nullable Map<Slot, ItemStack>> planner) {
+        MultiPlayerGameMode gameMode = Minecraft.getInstance().gameMode;
+        if (gameMode == null || !player.containerMenu.getCarried().isEmpty()) {
             return;
         }
-        int containerId = player.containerMenu.containerId;
-        while (originIt.hasNext()) {
-            Slot originSlot = originIt.next();
-            gameMode.handleContainerInput(containerId, originSlot.index, 0, ContainerInput.PICKUP, player);
+        ClickableSlots clickable = new ClickableSlots(player, gameMode, slots);
+        SlotArranger.consolidate(clickable);
 
-            Slot destinationSlot = null;
-            while (destinationIt.hasNext()) {
-                if (destinationIt.hasPrevious()) {
-                    Slot previous = destinationIt.previous();
-                    boolean canTopUp = !isFull(previous) && Utils.STACKABLE.equivalent(previous.getItem(), player.containerMenu.getCarried());
-                    if (!canTopUp) {
-                        destinationIt.next();
-                    }
-                }
-                destinationSlot = destinationIt.next();
-                gameMode.handleContainerInput(containerId, destinationSlot.index, 0, ContainerInput.PICKUP, player);
+        List<ItemStack> stacks = Utils.condensed(() -> slots.stream()
+                .map(Slot::getItem)
+                .filter(stack -> !stack.isEmpty())
+                .iterator());
+        stacks.sort(order);
+        Map<Slot, ItemStack> plan = planner.apply(stacks);
+        if (plan != null) {
+            SlotArranger.arrange(clickable, slots.stream()
+                    .map(slot -> ClickableSlots.content(plan.getOrDefault(slot, ItemStack.EMPTY)))
+                    .collect(Collectors.toCollection(ArrayList::new)));
+        }
+    }
 
-                ItemStack carried = player.containerMenu.getCarried();
-                if (carried.isEmpty()) {
-                    break;
-                }
-                if (Utils.STACKABLE.equivalent(destinationSlot.getItem(), carried)) {
+    private record ClickableSlots(Player player, MultiPlayerGameMode gameMode, List<Slot> slots) implements SlotArranger.Slots {
+        static SlotArranger.@Nullable Content content(ItemStack stack) {
+            return stack.isEmpty() ? null : new SlotArranger.Content(Utils.STACKABLE.wrap(stack.copy()), stack.getCount());
+        }
+
+        @Override
+        public int size() {
+            return slots.size();
+        }
+
+        @Override
+        public SlotArranger.@Nullable Content get(int slot) {
+            return content(slots.get(slot).getItem());
+        }
+
+        @Override
+        public int limit(int slot) {
+            ItemStack stack = slots.get(slot).getItem();
+            return Math.min(slots.get(slot).getMaxStackSize(stack), stack.getMaxStackSize());
+        }
+
+        @Override
+        public boolean accepts(int slot, int otherSlot) {
+            ItemStack stack = slots.get(otherSlot).getItem();
+            return slots.get(slot).mayPlace(stack) && slots.get(slot).getMaxStackSize(stack) >= stack.getCount();
+        }
+
+        @Override
+        public void merge(int from, int to) {
+            click(from);
+            click(to);
+            if (!player.containerMenu.getCarried().isEmpty()) {
+                click(from);
+            }
+        }
+
+        @Override
+        public void swap(int first, int second) {
+            if (isBundle(first) || isBundle(second)) {
+                swapThroughHotbar(first, second);
+            } else {
+                merge(first, second);
+            }
+        }
+
+        private boolean isBundle(int slot) {
+            return slots.get(slot).getItem().getItem() instanceof BundleItem;
+        }
+
+        // Clicking a bundle with another item would put that item into the bundle
+        private void swapThroughHotbar(int first, int second) {
+            Inventory inventory = player.getInventory();
+            for (int hotbar = 0; hotbar < Inventory.getSelectionSize(); hotbar++) {
+                ItemStack held = inventory.getItem(hotbar);
+                if (isHotbarSlot(slots.get(first), hotbar) || isHotbarSlot(slots.get(second), hotbar)
+                        || !(held.isEmpty() || slots.get(first).mayPlace(held))) {
                     continue;
                 }
-                gameMode.handleContainerInput(containerId, originSlot.index, 0, ContainerInput.PICKUP, player);
-                if (originSlot.hasItem() && !ItemStack.isSameItemSameComponents(originSlot.getItem(), destinationSlot.getItem())) {
-                    displaced.put(destinationSlot, originSlot);
-                    break;
+                for (int slot : new int[]{first, second, first}) {
+                    gameMode.handleContainerInput(player.containerMenu.containerId, slots.get(slot).index, hotbar, ContainerInput.SWAP, player);
                 }
+                return;
             }
-            if (!destinationIt.hasNext() && destinationSlot != null && isFull(destinationSlot)) {
-                break;
-            }
+        }
+
+        private static boolean isHotbarSlot(Slot slot, int hotbar) {
+            return Utils.isPlayerSlot(slot) && slot.getSlotIndex() == hotbar;
+        }
+
+        private void click(int slot) {
+            gameMode.handleContainerInput(player.containerMenu.containerId, slots.get(slot).index, 0, ContainerInput.PICKUP, player);
         }
     }
 }

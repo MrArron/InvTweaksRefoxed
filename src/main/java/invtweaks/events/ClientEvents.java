@@ -4,14 +4,17 @@ import com.mojang.blaze3d.platform.InputConstants;
 import invtweaks.InvTweaksMod;
 import invtweaks.config.ContOverride;
 import invtweaks.config.InvTweaksConfig;
+import invtweaks.gui.InvTweaksButtonLayout;
 import invtweaks.gui.InvTweaksButtonQuickStack;
 import invtweaks.gui.InvTweaksButtonSort;
 import invtweaks.network.PacketQuickStack;
 import invtweaks.network.PacketSortInv;
+import invtweaks.network.PacketSortLayout;
 import invtweaks.network.PacketSortOrdered;
 import invtweaks.util.ClientSortOrder;
 import invtweaks.util.ClientUtils;
 import invtweaks.util.QuickStack;
+import invtweaks.util.SortLayout;
 import invtweaks.util.Sorting;
 import invtweaks.util.ThrowAll;
 import invtweaks.util.Utils;
@@ -26,6 +29,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.Util;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.CraftingContainer;
@@ -43,6 +47,7 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 import org.jspecify.annotations.Nullable;
+import java.lang.ref.WeakReference;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -59,6 +64,13 @@ public class ClientEvents {
     private static final int BUTTON_SPACING = 18;
 
     private static final Set<Screen> screensWithExtSort = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final long LAYOUT_CYCLE_MILLIS = 2000;
+    private static final int LAYOUT_BUTTON_MIN_COLUMNS = 9;
+    private static final int LAYOUT_BUTTON_MIN_TITLE_HEIGHT = 17;
+
+    private static WeakReference<Screen> lastSortedScreen = new WeakReference<>(null);
+    private static SortLayout lastLayout = SortLayout.DEFAULT;
+    private static long lastSortMillis;
     private static BooleanSupplier isJEIKeyboardActive = () -> false;
 
     private ClientEvents() {
@@ -82,9 +94,40 @@ public class ClientEvents {
         }
     }
 
+    private static void requestLayoutSort(SortLayout layout, String screenClass) {
+        Player player = ClientUtils.safeGetPlayer();
+        if (player == null) {
+            return;
+        }
+        if (layout == SortLayout.DEFAULT) {
+            requestSort(false, screenClass);
+        } else if (ClientUtils.serverHasChannel(PacketSortLayout.TYPE)) {
+            ClientPacketDistributor.sendToServer(new PacketSortLayout(layout == SortLayout.COLUMNS, screenClass, ClientSortOrder.ranks(player, false)));
+        } else {
+            Sorting.executeSort(player, false, screenClass, ClientSortOrder.comparator(), layout);
+        }
+    }
+
+    // Sorting the same container again shortly afterwards moves on to the next layout
+    private static SortLayout nextLayout(Screen screen, String screenClass) {
+        Player player = ClientUtils.safeGetPlayer();
+        long now = Util.getMillis();
+        boolean cycle = screen == lastSortedScreen.get() && now - lastSortMillis <= LAYOUT_CYCLE_MILLIS
+                && player != null && Sorting.SlotGrid.of(Sorting.externalSlots(player, screenClass)) != null;
+        lastLayout = cycle ? lastLayout.next() : SortLayout.DEFAULT;
+        lastSortedScreen = new WeakReference<>(screen);
+        lastSortMillis = now;
+        return lastLayout;
+    }
+
     private static void requestSortFromInput(boolean isPlayer, String screenClass) {
         Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK));
-        requestSort(isPlayer, screenClass);
+        Screen screen = Minecraft.getInstance().gui.screen();
+        if (isPlayer || screen == null) {
+            requestSort(isPlayer, screenClass);
+        } else {
+            requestLayoutSort(nextLayout(screen, screenClass), screenClass);
+        }
     }
 
     private static void requestQuickStack(boolean fromPlayer, String screenClass) {
@@ -192,6 +235,9 @@ public class ClientEvents {
                 event.addListener(new InvTweaksButtonSort(screen, x, y, btn -> requestSort(false, screenClass)));
                 hasExtSortButton = true;
             }
+            if (player != null && InvTweaksConfig.isButtonEnabled(false)) {
+                addLayoutButtons(event, screen, screenClass, Sorting.SlotGrid.of(Sorting.externalSlots(player, screenClass)));
+            }
         }
 
         if (hasButtonPosition && InvTweaksConfig.isQuickStackEnabled()) {
@@ -208,6 +254,19 @@ public class ClientEvents {
                         btn -> requestQuickStack(true, screenClass)));
             }
         }
+    }
+
+    private static void addLayoutButtons(ScreenEvent.Init.Post event, AbstractContainerScreen<?> screen, String screenClass, Sorting.@Nullable SlotGrid grid) {
+        if (grid == null || grid.cols() < LAYOUT_BUTTON_MIN_COLUMNS || grid.slots().getFirst().y < LAYOUT_BUTTON_MIN_TITLE_HEIGHT) {
+            return;
+        }
+        Slot topRight = grid.slots().get(grid.cols() - 1);
+        int x = topRight.x + 16 - InvTweaksButtonLayout.SIZE;
+        int y = topRight.y - InvTweaksButtonLayout.SIZE - 2;
+        event.addListener(new InvTweaksButtonLayout(screen, x - InvTweaksButtonLayout.SIZE - 2, y, SortLayout.COLUMNS,
+                btn -> requestLayoutSort(SortLayout.COLUMNS, screenClass)));
+        event.addListener(new InvTweaksButtonLayout(screen, x, y, SortLayout.ROWS,
+                btn -> requestLayoutSort(SortLayout.ROWS, screenClass)));
     }
 
     @SubscribeEvent
