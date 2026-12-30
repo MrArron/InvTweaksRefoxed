@@ -1,8 +1,10 @@
 package invtweaks.util;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ContainerInput;
@@ -12,7 +14,7 @@ import org.jspecify.annotations.Nullable;
 import java.lang.ref.WeakReference;
 
 /**
- * Shift-clicks every stack that the pointer moves over while shift is held.
+ * Shift-clicks every stack that the pointer is dragged over while shift and the left mouse button are held.
  */
 public class ShiftHover {
     private static final double SAMPLE_DISTANCE = 4;
@@ -21,16 +23,23 @@ public class ShiftHover {
     private static @Nullable Slot lastSlot;
     private static double lastX;
     private static double lastY;
-    // Shift may still be held from sneaking when a screen opens, so it has to be pressed again
-    private static boolean ready;
-    private static boolean moved;
-    private static boolean mouseDown;
+    private static boolean dragging;
 
     private ShiftHover() {
     }
 
-    public static void setMouseDown(boolean down) {
-        mouseDown = down;
+    /** Minecraft handles the slot under the pointer itself, as a normal click, so the drag starts from there. */
+    public static void press(AbstractContainerScreen<?> screen, MouseButtonEvent click) {
+        boolean onButton = screen.children().stream().anyMatch(child -> child instanceof AbstractButton && child.isMouseOver(click.x(), click.y()));
+        dragging = click.isLeftMouse() && !onButton;
+        lastScreen = new WeakReference<>(screen);
+        lastSlot = ScreenAccess.hoveredSlot(screen);
+        lastX = click.x();
+        lastY = click.y();
+    }
+
+    public static void release() {
+        dragging = false;
     }
 
     public static void update(AbstractContainerScreen<?> screen, Player player, boolean suspended) {
@@ -41,21 +50,18 @@ public class ShiftHover {
 
         if (screen != lastScreen.get()) {
             lastScreen = new WeakReference<>(screen);
-            ready = false;
-            mouseDown = false;
+            dragging = false;
         }
-        boolean shift = minecraft.hasShiftDown();
-        if (!shift) {
-            ready = true;
-        }
-        if (!shift || !ready || suspended || mouseDown || !player.containerMenu.getCarried().isEmpty()) {
-            moved = false;
-            lastSlot = mouseDown ? hovered : null;
+        if (!dragging || suspended || !minecraft.hasShiftDown() || !player.containerMenu.getCarried().isEmpty()) {
+            lastSlot = hovered;
         } else if (x != lastX || y != lastY) {
-            if (moved && lastSlot != null && hovered != null) {
+            if (lastSlot != null && hovered != null) {
                 visitBetween(screen, player, x, y);
             }
-            moved = true;
+            if (hovered != null && hovered != lastSlot) {
+                // Otherwise letting go after a double-click also moves every stack of the last item
+                ScreenAccess.forgetDoubleClick(screen);
+            }
             visit(player, hovered);
         }
         lastX = x;

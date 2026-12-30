@@ -241,7 +241,7 @@ public class InvTweaksConfig {
             ENABLE_SHIFT_HOVER =
                     builder
                             .comment(
-                                    "Hold shift and move the pointer over stacks to shift-click them without pressing a mouse button",
+                                    "Hold shift and the left mouse button, then move the pointer over stacks to shift-click each one",
                                     "Result slots, such as the output of a crafting table, still need a click")
                             .define("shiftHover", true);
 

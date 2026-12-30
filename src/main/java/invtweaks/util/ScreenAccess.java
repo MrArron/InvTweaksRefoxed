@@ -19,6 +19,10 @@ public class ScreenAccess {
         return ((ContainerScreenAccessor) screen).invtweaks$topPos();
     }
 
+    public static void forgetDoubleClick(AbstractContainerScreen<?> screen) {
+        ((ContainerScreenAccessor) screen).invtweaks$setDoubleclick(false);
+    }
+
     public static @Nullable Slot hoveredSlot(AbstractContainerScreen<?> screen) {
         SlotWidget widget = ((ContainerScreenAccessor) screen).invtweaks$hoveredSlot();
         return widget == null ? null : widget.slot();

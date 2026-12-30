@@ -187,11 +187,11 @@ public class ClientEvents {
         ScreenEvents.beforeExtract(screen).register((s, graphics) -> onScreenRender(screen));
         ScreenKeyboardEvents.allowKeyPress(screen).register((s, key) -> !onKeyPressed(screen, key));
         ScreenMouseEvents.allowMouseClick(screen).register((s, click) -> {
-            ShiftHover.setMouseDown(true);
+            ShiftHover.press(screen, click);
             return !onMouseButtonPressed(screen, click);
         });
         ScreenMouseEvents.allowMouseRelease(screen).register((s, click) -> {
-            ShiftHover.setMouseDown(false);
+            ShiftHover.release();
             return true;
         });
         String screenClass = screen.getClass().getName();

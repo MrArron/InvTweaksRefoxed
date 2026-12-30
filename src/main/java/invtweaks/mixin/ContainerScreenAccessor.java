@@ -15,6 +15,9 @@ public interface ContainerScreenAccessor {
     @Accessor("topPos")
     int invtweaks$topPos();
 
+    @Accessor("doubleclick")
+    void invtweaks$setDoubleclick(boolean doubleclick);
+
     @Invoker("getHoveredSlot")
     @Nullable SlotWidget invtweaks$hoveredSlot();
 }
