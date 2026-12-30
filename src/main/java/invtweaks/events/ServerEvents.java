@@ -9,7 +9,6 @@ import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
-import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -23,13 +22,14 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.stream.IntStream;
 
 @EventBusSubscriber(modid = InvTweaksMod.MODID)
 public class ServerEvents {
     private ServerEvents() {
     }
 
-    private static final Map<Player, EnumMap<InteractionHand, Item>> itemsCache = new WeakHashMap<>();
+    private static final Map<Player, EnumMap<InteractionHand, ItemStack>> itemsCache = new WeakHashMap<>();
     private static final Map<Player, Object2IntMap<Item>> usedCache = new WeakHashMap<>();
 
     @SubscribeEvent
@@ -37,15 +37,16 @@ public class ServerEvents {
         if (!(event.getEntity() instanceof ServerPlayer player) || !InvTweaksConfig.getPlayerAutoRefill(player)) {
             return;
         }
-        EnumMap<InteractionHand, Item> cached = itemsCache.computeIfAbsent(player, k -> new EnumMap<>(InteractionHand.class));
+        EnumMap<InteractionHand, ItemStack> cached = itemsCache.computeIfAbsent(player, k -> new EnumMap<>(InteractionHand.class));
         Object2IntMap<Item> ucached = usedCache.computeIfAbsent(player, k -> new Object2IntOpenHashMap<>());
         for (InteractionHand hand : InteractionHand.values()) {
-            Item last = cached.get(hand);
-            if (last != null && player.getItemInHand(hand).isEmpty() && player.getStats().getValue(Stats.ITEM_USED.get(last)) > ucached.getOrDefault(last, Integer.MAX_VALUE)) {
+            ItemStack last = cached.get(hand);
+            if (last != null && player.getItemInHand(hand).isEmpty()
+                    && player.getStats().getValue(Stats.ITEM_USED.get(last.getItem())) > ucached.getOrDefault(last.getItem(), Integer.MAX_VALUE)) {
                 searchForSubstitute(player, hand, last);
             }
             ItemStack held = player.getItemInHand(hand);
-            cached.put(hand, held.isEmpty() ? null : held.getItem());
+            cached.put(hand, held.isEmpty() ? null : held.copy());
             if (!held.isEmpty()) {
                 ucached.put(held.getItem(), player.getStats().getValue(Stats.ITEM_USED.get(held.getItem())));
             }
@@ -57,8 +58,7 @@ public class ServerEvents {
         InvTweaksConfig.clearPlayer(event.getEntity());
     }
 
-    private static void searchForSubstitute(Player ent, InteractionHand hand, Item item) {
-        ItemStack used = new ItemStack(item);
+    private static void searchForSubstitute(Player ent, InteractionHand hand, ItemStack used) {
         if (InvTweaksConfig.isAutoRefillExcluded(ent, used)) {
             return;
         }
@@ -69,24 +69,24 @@ public class ServerEvents {
             return;
         }
 
-        TagKey<Item> altTag = ToolReplacement.toolTag(used);
+        if (used.isDamageableItem()) {
+            int replacement = ToolReplacement.find(used,
+                    IntStream.range(0, Inventory.INVENTORY_SIZE).filter(slot -> !Sorting.isLocked(frozen, slot)),
+                    inv::getItem);
+            if (replacement >= 0) {
+                ent.setItemInHand(hand, inv.removeItemNoUpdate(replacement));
+            }
+            return;
+        }
 
-        int alternativeSlot = -1;
         for (int i = 0; i <= Inventory.SLOT_OFFHAND; ++i) {
             if (Sorting.isLocked(frozen, i) || (i >= Inventory.INVENTORY_SIZE && i < Inventory.SLOT_OFFHAND)) {
                 continue;
             }
-            ItemStack candidate = inv.getItem(i);
-            if (candidate.is(item)) {
+            if (inv.getItem(i).is(used.getItem())) {
                 ent.setItemInHand(hand, inv.removeItemNoUpdate(i));
                 return;
             }
-            if (altTag != null && candidate.is(altTag)) {
-                alternativeSlot = i;
-            }
-        }
-        if (alternativeSlot >= 0 && ent.getItemInHand(hand).isEmpty()) {
-            ent.setItemInHand(hand, inv.removeItemNoUpdate(alternativeSlot));
         }
     }
 }
