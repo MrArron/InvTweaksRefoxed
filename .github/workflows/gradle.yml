@@ -5,7 +5,7 @@ name: Java CI with Gradle
 
 on:
   push:
-    branches: [ dev-1.21.0, dev-26.4.1 ]
+    branches: [ dev-1.21.0, dev-26.4.1, sort-layouts ]
   pull_request:
     types: [ opened, synchronize, reopened ]
 

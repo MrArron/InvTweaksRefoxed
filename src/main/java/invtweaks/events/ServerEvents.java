@@ -3,12 +3,12 @@ package invtweaks.events;
 import invtweaks.InvTweaksMod;
 import invtweaks.config.InvTweaksConfig;
 import invtweaks.util.Sorting;
+import invtweaks.util.ToolReplacement;
 import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
-import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
@@ -21,7 +21,6 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 import java.util.EnumMap;
-import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -29,8 +28,6 @@ import java.util.WeakHashMap;
 public class ServerEvents {
     private ServerEvents() {
     }
-
-    private static final List<TagKey<Item>> TOOL_TAGS = List.of(ItemTags.SWORDS, ItemTags.PICKAXES, ItemTags.AXES, ItemTags.SHOVELS, ItemTags.HOES, ItemTags.SPEARS);
 
     private static final Map<Player, EnumMap<InteractionHand, Item>> itemsCache = new WeakHashMap<>();
     private static final Map<Player, Object2IntMap<Item>> usedCache = new WeakHashMap<>();
@@ -72,7 +69,7 @@ public class ServerEvents {
             return;
         }
 
-        TagKey<Item> altTag = TOOL_TAGS.stream().filter(used::is).findFirst().orElse(null);
+        TagKey<Item> altTag = ToolReplacement.toolTag(used);
 
         int alternativeSlot = -1;
         for (int i = 0; i <= Inventory.SLOT_OFFHAND; ++i) {

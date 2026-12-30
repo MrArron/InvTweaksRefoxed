@@ -90,6 +90,7 @@ public class InvTweaksConfig {
     private static final ModConfigSpec.IntValue ENABLE_BUTTONS;
     private static final ModConfigSpec.BooleanValue ENABLE_QUICK_STACK;
     private static final ModConfigSpec.BooleanValue ENABLE_THROW_ALL;
+    private static final ModConfigSpec.BooleanValue ENABLE_SHIFT_HOVER;
     private static final ModConfigSpec.EnumValue<SortOrder> SORT_ORDER;
     private static final ModConfigSpec.ConfigValue<List<? extends UnmodifiableConfig>> CONT_OVERRIDES;
     private static final Map<UUID, Map<String, Category>> playerToCats = new HashMap<>();
@@ -193,7 +194,7 @@ public class InvTweaksConfig {
             builder.comment("Tweaks").push("tweaks");
 
             ENABLE_DEBUG = builder.comment("Log the screen and menu class names whenever a GUI opens, for use in containerOverrides").define("enableDebug", false);
-            ENABLE_AUTOREFILL = builder.comment("Enable auto-refill").define("autoRefill", true);
+            ENABLE_AUTOREFILL = builder.comment("Enable auto-refill. On servers without the mod it only replaces broken tools").define("autoRefill", true);
             AUTOREFILL_EXCLUDE =
                     builder
                             .comment(
@@ -237,6 +238,12 @@ public class InvTweaksConfig {
                                     "/LOCKED and /FROZEN slots are left alone, except the stack under the cursor",
                                     "Inactive when Inventory Essentials is installed, which has its own bulk drop on the same keys")
                             .define("throwAll", true);
+            ENABLE_SHIFT_HOVER =
+                    builder
+                            .comment(
+                                    "Hold shift and move the pointer over stacks to shift-click them without pressing a mouse button",
+                                    "Result slots, such as the output of a crafting table, still need a click")
+                            .define("shiftHover", true);
 
             builder.pop();
         }
@@ -416,6 +423,10 @@ public class InvTweaksConfig {
 
     public static boolean isThrowAllEnabled() {
         return ENABLE_THROW_ALL.get();
+    }
+
+    public static boolean isShiftHoverEnabled() {
+        return ENABLE_SHIFT_HOVER.get();
     }
 
     public static SortOrder getSortOrder() {

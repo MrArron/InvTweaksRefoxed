@@ -14,6 +14,7 @@ import invtweaks.network.PacketSortOrdered;
 import invtweaks.util.ClientSortOrder;
 import invtweaks.util.ClientUtils;
 import invtweaks.util.QuickStack;
+import invtweaks.util.ShiftHover;
 import invtweaks.util.SortLayout;
 import invtweaks.util.Sorting;
 import invtweaks.util.ThrowAll;
@@ -36,6 +37,7 @@ import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.config.ModConfigEvent;
@@ -267,6 +269,27 @@ public class ClientEvents {
                 btn -> requestLayoutSort(SortLayout.COLUMNS, screenClass)));
         event.addListener(new InvTweaksButtonLayout(screen, x, y, SortLayout.ROWS,
                 btn -> requestLayoutSort(SortLayout.ROWS, screenClass)));
+    }
+
+    @SubscribeEvent
+    public static void onScreenRender(ScreenEvent.Render.Pre event) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || !InvTweaksConfig.isShiftHoverEnabled()
+                || !(event.getScreen() instanceof AbstractContainerScreen<?> screen) || screen instanceof CreativeModeInventoryScreen) {
+            return;
+        }
+        boolean suspended = player.isSpectator() || screen.getFocused() instanceof EditBox || isJEIKeyboardActive.getAsBoolean();
+        ShiftHover.update(screen, player, suspended);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onAnyMouseButtonPressed(ScreenEvent.MouseButtonPressed.Pre event) {
+        ShiftHover.setMouseDown(true);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onAnyMouseButtonReleased(ScreenEvent.MouseButtonReleased.Pre event) {
+        ShiftHover.setMouseDown(false);
     }
 
     @SubscribeEvent

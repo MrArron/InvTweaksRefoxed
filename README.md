@@ -6,7 +6,8 @@ A spiritual successor of Inventory Tweaks, for 1.15 and later.
 
 Features:
 
-- Auto Refill (when installed on both client and server)
+- Auto Refill (on servers without the mod, only broken tools are replaced)
+- Hold shift and move the pointer over stacks to shift-click them
 - Inventory Sorting
 - Quick view of item quantities
 
