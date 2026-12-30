@@ -15,7 +15,6 @@ import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.client.CreativeModeTabSearchRegistry;
 
 import java.util.Collection;
 import java.util.Comparator;
@@ -89,11 +88,9 @@ public class ClientSortOrder {
         boolean hasPermissions = player.canUseGameMasterBlocks() && minecraft.options.operatorItemsTab().get();
         if (CreativeModeTabs.tryRebuildTabContents(player.connection.enabledFeatures(), hasPermissions, registries)) {
             SessionSearchTrees searchTrees = player.connection.searchTrees();
-            CreativeModeTabs.allTabs().stream().filter(CreativeModeTab::hasSearchBar).forEach(tab -> {
-                List<ItemStack> list = List.copyOf(tab.getDisplayItems());
-                searchTrees.updateCreativeTooltips(registries, list, CreativeModeTabSearchRegistry.getNameSearchKey(tab));
-                searchTrees.updateCreativeTags(list, CreativeModeTabSearchRegistry.getTagSearchKey(tab));
-            });
+            List<ItemStack> list = List.copyOf(CreativeModeTabs.searchTab().getDisplayItems());
+            searchTrees.updateCreativeTooltips(registries, list);
+            searchTrees.updateCreativeTags(list);
         }
 
         List<CreativeModeTab> categories = CreativeModeTabs.tabs().stream()

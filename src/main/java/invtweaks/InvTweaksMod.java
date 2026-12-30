@@ -1,20 +1,18 @@
 package invtweaks;
 
-import invtweaks.config.InvTweaksConfig;
-import net.neoforged.fml.ModContainer;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.config.ModConfig;
+import invtweaks.events.ServerEvents;
+import invtweaks.network.NetworkDispatcher;
+import net.fabricmc.api.ModInitializer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-@Mod(InvTweaksMod.MODID)
-public class InvTweaksMod {
+public class InvTweaksMod implements ModInitializer {
     public static final String MODID = "invtweaks";
     public static final Logger LOGGER = LogManager.getLogger(MODID);
 
-    public static final String IMS_METHOD_BLACKLIST = "blacklist-screen";
-
-    public InvTweaksMod(ModContainer modContainer) {
-        modContainer.registerConfig(ModConfig.Type.CLIENT, InvTweaksConfig.CLIENT_CONFIG);
+    @Override
+    public void onInitialize() {
+        NetworkDispatcher.register();
+        ServerEvents.register();
     }
 }

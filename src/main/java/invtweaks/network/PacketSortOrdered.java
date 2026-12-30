@@ -7,7 +7,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
-import net.neoforged.neoforge.network.handling.IPayloadContext;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.util.List;
 
@@ -26,15 +26,15 @@ public record PacketSortOrdered(boolean isPlayer, String screenClass, List<Integ
         return TYPE;
     }
 
-    public static void handle(PacketSortOrdered payload, IPayloadContext context) {
-        context.enqueueWork(() -> Sorting.executeSort(
-                        context.player(),
+    public static void handle(PacketSortOrdered payload, ServerPlayer player) {
+        try {
+            Sorting.executeSort(
+                        player,
                         payload.isPlayer(),
                         payload.screenClass(),
-                        Sorting.orderFromRanks(context.player(), payload.isPlayer(), payload.ranks())))
-                .exceptionally(e -> {
-                    InvTweaksMod.LOGGER.error("Failed to sort inventory", e);
-                    return null;
-                });
+                        Sorting.orderFromRanks(player, payload.isPlayer(), payload.ranks()));
+        } catch (RuntimeException e) {
+            InvTweaksMod.LOGGER.error("Failed to sort inventory", e);
+        }
     }
 }

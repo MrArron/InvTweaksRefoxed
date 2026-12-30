@@ -10,7 +10,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
-import net.neoforged.neoforge.network.handling.IPayloadContext;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -88,13 +88,11 @@ public record PacketUpdateConfig(
         return TYPE;
     }
 
-    public static void handle(PacketUpdateConfig packet, IPayloadContext context) {
-        context.enqueueWork(() -> {
-            InvTweaksConfig.setPlayerCats(context.player(), InvTweaksConfig.cfgToCompiledCats(packet.cats));
-            InvTweaksConfig.setPlayerRules(context.player(), new Ruleset(packet.rules));
-            InvTweaksConfig.setPlayerAutoRefill(context.player(), packet.autoRefill);
-            InvTweaksConfig.setPlayerAutoRefillExclude(context.player(), new Category(packet.autoRefillExclude));
-            InvTweaksConfig.setPlayerContOverrides(context.player(), InvTweaksConfig.cfgToCompiledContOverrides(packet.contOverrides));
-        });
+    public static void handle(PacketUpdateConfig packet, ServerPlayer player) {
+        InvTweaksConfig.setPlayerCats(player, InvTweaksConfig.cfgToCompiledCats(packet.cats));
+        InvTweaksConfig.setPlayerRules(player, new Ruleset(packet.rules));
+        InvTweaksConfig.setPlayerAutoRefill(player, packet.autoRefill);
+        InvTweaksConfig.setPlayerAutoRefillExclude(player, new Category(packet.autoRefillExclude));
+        InvTweaksConfig.setPlayerContOverrides(player, InvTweaksConfig.cfgToCompiledContOverrides(packet.contOverrides));
     }
 }

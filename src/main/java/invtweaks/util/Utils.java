@@ -7,8 +7,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.transfer.item.PlayerInventoryWrapper;
-import net.neoforged.neoforge.transfer.item.ResourceHandlerSlot;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -182,12 +180,6 @@ public class Utils {
     }
 
     public static boolean isPlayerSlot(Slot slot) {
-        if (slot.container instanceof Inventory) {
-            return true;
-        }
-        if (slot instanceof ResourceHandlerSlot resourceSlot) {
-            return resourceSlot.getResourceHandler() instanceof PlayerInventoryWrapper;
-        }
-        return false;
+        return slot.container instanceof Inventory;
     }
 }

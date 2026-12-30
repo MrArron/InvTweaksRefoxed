@@ -19,7 +19,6 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.BundleItem;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.transfer.item.ResourceHandlerSlot;
 
 import org.jspecify.annotations.Nullable;
 import java.util.*;
@@ -82,7 +81,7 @@ public class Sorting {
         IntList lockedSlots = rules.sortedSlots("/LOCKED", "/FROZEN");
         player.containerMenu.slots.stream()
                 .filter(slot -> Utils.isPlayerSlot(slot) && slot.hasItem() && !slot.mayPickup(player))
-                .mapToInt(Slot::getSlotIndex)
+                .mapToInt(Slot::getContainerSlot)
                 .forEach(lockedSlots::add);
         lockedSlots.sort(null);
         return lockedSlots;
@@ -111,18 +110,15 @@ public class Sorting {
     }
 
     private static boolean isSortableContainerSlot(Slot slot) {
-        if (slot instanceof ResourceHandlerSlot) {
-            return true;
-        }
         return slot.container.getContainerSize() > 0;
     }
 
     public static void playerSortClient(Player player, Map<String, Category> cats, Ruleset rules, IntList lockedSlots, Comparator<ItemStack> order) {
         Int2ObjectMap<Slot> indexToSlot = player.containerMenu.slots.stream()
                 .filter(Utils::isPlayerSlot)
-                .filter(slot -> 0 <= slot.getSlotIndex() && slot.getSlotIndex() < Inventory.INVENTORY_SIZE)
-                .filter(slot -> !isLocked(lockedSlots, slot.getSlotIndex()))
-                .collect(Collectors.toMap(Slot::getSlotIndex, Function.identity(), (u, v) -> u, Int2ObjectOpenHashMap::new));
+                .filter(slot -> 0 <= slot.getContainerSlot() && slot.getContainerSlot() < Inventory.INVENTORY_SIZE)
+                .filter(slot -> !isLocked(lockedSlots, slot.getContainerSlot()))
+                .collect(Collectors.toMap(Slot::getContainerSlot, Function.identity(), (u, v) -> u, Int2ObjectOpenHashMap::new));
         sortByClicks(player, List.copyOf(indexToSlot.values()), order, stacks -> {
             Map<Slot, ItemStack> result = new HashMap<>();
             assignPlayerStacks(stacks, cats, rules, indexToSlot::containsKey)
@@ -379,7 +375,7 @@ public class Sorting {
         }
 
         private static boolean isHotbarSlot(Slot slot, int hotbar) {
-            return Utils.isPlayerSlot(slot) && slot.getSlotIndex() == hotbar;
+            return Utils.isPlayerSlot(slot) && slot.getContainerSlot() == hotbar;
         }
 
         private void click(int slot) {

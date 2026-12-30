@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "invtweaks.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["ContainerScreenAccessor", "SoundEngineMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

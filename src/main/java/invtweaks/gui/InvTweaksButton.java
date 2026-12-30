@@ -1,15 +1,16 @@
 package invtweaks.gui;
 
+import invtweaks.util.ScreenAccess;
+import net.minecraft.client.gui.components.Button;
 import invtweaks.InvTweaksMod;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.neoforged.neoforge.client.gui.widget.ExtendedButton;
 
 
-public class InvTweaksButton extends ExtendedButton {
+public class InvTweaksButton extends Button {
     protected static final Identifier button =
             Identifier.fromNamespaceAndPath(InvTweaksMod.MODID, "textures/gui/button_sprites.png");
     private final AbstractContainerScreen<?> screen;
@@ -24,9 +25,9 @@ public class InvTweaksButton extends ExtendedButton {
      */
     public InvTweaksButton(AbstractContainerScreen<?> screen, int x, int y, int tx, int ty, OnPress handler) {
         this.screen = screen;
-        this.initialLeft = screen.getLeftPos();
-        this.initialTop = screen.getTopPos();
-        super(screen.getLeftPos() + x, screen.getTopPos() + y, 14, 16, Component.empty(), handler);
+        this.initialLeft = ScreenAccess.left(screen);
+        this.initialTop = ScreenAccess.top(screen);
+        super(ScreenAccess.left(screen) + x, ScreenAccess.top(screen) + y, 14, 16, Component.empty(), handler, DEFAULT_NARRATION);
         this.tx = tx;
         this.ty = ty;
     }
@@ -34,12 +35,12 @@ public class InvTweaksButton extends ExtendedButton {
     // The GUI can move without the screen being initialized again, e.g. when the recipe book is toggled
     @Override
     public int getX() {
-        return super.getX() + screen.getLeftPos() - initialLeft;
+        return super.getX() + ScreenAccess.left(screen) - initialLeft;
     }
 
     @Override
     public int getY() {
-        return super.getY() + screen.getTopPos() - initialTop;
+        return super.getY() + ScreenAccess.top(screen) - initialTop;
     }
 
     @Override

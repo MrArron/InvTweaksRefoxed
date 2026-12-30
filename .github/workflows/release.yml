@@ -40,7 +40,7 @@ jobs:
 
           name: ""
           loaders: |
-            neoforge
+            fabric
       - name: Upload checksum
         id: upload-release-assets
         uses: alexellis/upload-assets@0.4.0

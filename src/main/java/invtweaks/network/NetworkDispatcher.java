@@ -1,23 +1,32 @@
 package invtweaks.network;
 
-import invtweaks.InvTweaksMod;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.server.level.ServerPlayer;
 
-@EventBusSubscriber(modid = InvTweaksMod.MODID)
+import java.util.function.BiConsumer;
+
 public class NetworkDispatcher {
+    private static final int MAX_SIZE = 1 << 20;
+
     private NetworkDispatcher() {
     }
 
-    @SubscribeEvent
-    public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar(InvTweaksMod.MODID)
-                .optional()
-                .playToServer(PacketSortInv.TYPE, PacketSortInv.CODEC, PacketSortInv::handle)
-                .playToServer(PacketSortOrdered.TYPE, PacketSortOrdered.CODEC, PacketSortOrdered::handle)
-                .playToServer(PacketSortLayout.TYPE, PacketSortLayout.CODEC, PacketSortLayout::handle)
-                .playToServer(PacketQuickStack.TYPE, PacketQuickStack.CODEC, PacketQuickStack::handle)
-                .playToServer(PacketUpdateConfig.TYPE, PacketUpdateConfig.CODEC, PacketUpdateConfig::handle);
+    public static void register() {
+        toServer(PacketSortInv.TYPE, PacketSortInv.CODEC, PacketSortInv::handle);
+        toServer(PacketSortOrdered.TYPE, PacketSortOrdered.CODEC, PacketSortOrdered::handle);
+        toServer(PacketSortLayout.TYPE, PacketSortLayout.CODEC, PacketSortLayout::handle);
+        toServer(PacketQuickStack.TYPE, PacketQuickStack.CODEC, PacketQuickStack::handle);
+        toServer(PacketUpdateConfig.TYPE, PacketUpdateConfig.CODEC, PacketUpdateConfig::handle);
+    }
+
+    // Fabric runs the handlers on the server thread
+    private static <T extends CustomPacketPayload> void toServer(
+            CustomPacketPayload.Type<T> type, StreamCodec<? super RegistryFriendlyByteBuf, T> codec, BiConsumer<T, ServerPlayer> handler) {
+        PayloadTypeRegistry.serverboundPlay().registerLarge(type, codec, MAX_SIZE);
+        ServerPlayNetworking.registerGlobalReceiver(type, (payload, context) -> handler.accept(payload, context.player()));
     }
 }

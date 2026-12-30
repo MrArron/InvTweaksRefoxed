@@ -37,7 +37,7 @@ public class ShiftHover {
         Minecraft minecraft = Minecraft.getInstance();
         double x = minecraft.mouseHandler.getScaledXPos(minecraft.getWindow());
         double y = minecraft.mouseHandler.getScaledYPos(minecraft.getWindow());
-        Slot hovered = screen.getRawHoveredSlot();
+        Slot hovered = ScreenAccess.hoveredSlot(screen);
 
         if (screen != lastScreen.get()) {
             lastScreen = new WeakReference<>(screen);
@@ -67,8 +67,8 @@ public class ShiftHover {
         int samples = (int) (Math.hypot(x - lastX, y - lastY) / SAMPLE_DISTANCE);
         for (int i = 1; i <= samples; i++) {
             double progress = (double) i / (samples + 1);
-            double slotX = lastX + (x - lastX) * progress - screen.getLeftPos();
-            double slotY = lastY + (y - lastY) * progress - screen.getTopPos();
+            double slotX = lastX + (x - lastX) * progress - ScreenAccess.left(screen);
+            double slotY = lastY + (y - lastY) * progress - ScreenAccess.top(screen);
             for (Slot slot : screen.getMenu().slots) {
                 if (slot.isActive() && slotX >= slot.x && slotX < slot.x + 16 && slotY >= slot.y && slotY < slot.y + 16) {
                     visit(player, slot);

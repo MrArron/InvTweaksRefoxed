@@ -1,5 +1,6 @@
 package invtweaks.util;
 
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import invtweaks.network.PacketSortInv;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -24,6 +25,6 @@ public class ClientUtils {
 
     public static boolean serverHasChannel(CustomPacketPayload.Type<?> type) {
         LocalPlayer player = Minecraft.getInstance().player;
-        return player != null && player.connection.hasChannel(type);
+        return player != null && ClientPlayNetworking.canSend(type);
     }
 }

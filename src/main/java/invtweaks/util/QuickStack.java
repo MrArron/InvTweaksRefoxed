@@ -61,8 +61,8 @@ public class QuickStack {
         IntList lockedSlots = Sorting.lockedPlayerSlots(player, InvTweaksConfig.getPlayerRules(player));
         return player.containerMenu.slots.stream()
                 .filter(Utils::isPlayerSlot)
-                .filter(slot -> 0 <= slot.getSlotIndex() && slot.getSlotIndex() < Inventory.INVENTORY_SIZE)
-                .filter(slot -> !Sorting.isLocked(lockedSlots, slot.getSlotIndex()))
+                .filter(slot -> 0 <= slot.getContainerSlot() && slot.getContainerSlot() < Inventory.INVENTORY_SIZE)
+                .filter(slot -> !Sorting.isLocked(lockedSlots, slot.getContainerSlot()))
                 .filter(Slot::isActive)
                 .toList();
     }

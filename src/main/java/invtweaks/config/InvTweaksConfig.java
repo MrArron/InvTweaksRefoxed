@@ -1,5 +1,7 @@
 package invtweaks.config;
 
+import net.fabricmc.api.EnvType;
+import net.fabricmc.loader.api.FabricLoader;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import com.google.common.collect.ImmutableMap;
@@ -9,8 +11,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.fml.loading.FMLEnvironment;
-import net.neoforged.neoforge.common.ModConfigSpec;
 
 import org.jspecify.annotations.Nullable;
 import java.util.*;
@@ -20,7 +20,7 @@ import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
 
 public class InvTweaksConfig {
-    public static final ModConfigSpec CLIENT_CONFIG;
+    public static final ConfigSpec CLIENT_CONFIG;
     public static final int NO_POS_OVERRIDE = -1418392593;
 
     public static final String NO_SPEC_OVERRIDE = "default";
@@ -80,19 +80,19 @@ public class InvTweaksConfig {
                     .put("se.mickelus.tetra.blocks.workbench.*", new ContOverride(NO_POS_OVERRIDE, NO_POS_OVERRIDE, ""))
                     .build();
 
-    private static final ModConfigSpec.ConfigValue<List<? extends UnmodifiableConfig>> CATS;
-    private static final ModConfigSpec.ConfigValue<List<? extends String>> RULES;
-    private static final ModConfigSpec.BooleanValue ENABLE_DEBUG;
-    private static final ModConfigSpec.BooleanValue ENABLE_AUTOREFILL;
-    private static final ModConfigSpec.ConfigValue<List<? extends String>> AUTOREFILL_EXCLUDE;
-    private static final ModConfigSpec.BooleanValue ENABLE_QUICKVIEW;
-    private static final ModConfigSpec.IntValue ENABLE_SORT;
-    private static final ModConfigSpec.IntValue ENABLE_BUTTONS;
-    private static final ModConfigSpec.BooleanValue ENABLE_QUICK_STACK;
-    private static final ModConfigSpec.BooleanValue ENABLE_THROW_ALL;
-    private static final ModConfigSpec.BooleanValue ENABLE_SHIFT_HOVER;
-    private static final ModConfigSpec.EnumValue<SortOrder> SORT_ORDER;
-    private static final ModConfigSpec.ConfigValue<List<? extends UnmodifiableConfig>> CONT_OVERRIDES;
+    private static final ConfigSpec.ConfigValue<List<? extends UnmodifiableConfig>> CATS;
+    private static final ConfigSpec.ConfigValue<List<? extends String>> RULES;
+    private static final ConfigSpec.BooleanValue ENABLE_DEBUG;
+    private static final ConfigSpec.BooleanValue ENABLE_AUTOREFILL;
+    private static final ConfigSpec.ConfigValue<List<? extends String>> AUTOREFILL_EXCLUDE;
+    private static final ConfigSpec.BooleanValue ENABLE_QUICKVIEW;
+    private static final ConfigSpec.IntValue ENABLE_SORT;
+    private static final ConfigSpec.IntValue ENABLE_BUTTONS;
+    private static final ConfigSpec.BooleanValue ENABLE_QUICK_STACK;
+    private static final ConfigSpec.BooleanValue ENABLE_THROW_ALL;
+    private static final ConfigSpec.BooleanValue ENABLE_SHIFT_HOVER;
+    private static final ConfigSpec.EnumValue<SortOrder> SORT_ORDER;
+    private static final ConfigSpec.ConfigValue<List<? extends UnmodifiableConfig>> CONT_OVERRIDES;
     private static final Map<UUID, Map<String, Category>> playerToCats = new HashMap<>();
     private static final Map<UUID, Ruleset> playerToRules = new HashMap<>();
     private static final Set<UUID> playerAutoRefill = new HashSet<>();
@@ -108,7 +108,7 @@ public class InvTweaksConfig {
     private static boolean isDirty = false;
 
     static {
-        ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+        ConfigSpec.Builder builder = new ConfigSpec.Builder();
 
         {
             builder.comment(
@@ -352,7 +352,7 @@ public class InvTweaksConfig {
     }
 
     private static boolean usesOwnConfig() {
-        return FMLEnvironment.getDist().isClient();
+        return FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT;
     }
 
     public static Map<String, Category> getPlayerCats(Player ent) {

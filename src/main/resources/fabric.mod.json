@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "invtweaks",
+  "version": "${version}",
+  "name": "Inventory Tweaks Refoxed",
+  "description": "Inventory Tweaks, but for modern versions of Minecraft.",
+  "authors": ["LobsterJonn (Current maintainer)"],
+  "contributors": ["MutantGumdrop (Port to modern)", "Yuitakaa (Maintainer)", "StanleyMines (Contributor)", "Landmaster (Original Author)", "JimeoWan, Kobata for the original 1.12.2 mod", "MrArron (Fabric version)"],
+  "license": "Apache-2.0",
+  "icon": "logo.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["invtweaks.InvTweaksMod"],
+    "client": ["invtweaks.InvTweaksClient"]
+  },
+  "mixins": [{ "config": "invtweaks.mixins.json", "environment": "client" }],
+  "depends": {
+    "fabricloader": ">=0.20.0",
+    "fabric-api": "*",
+    "minecraft": "~26.4.1",
+    "java": ">=25"
+  }
+}

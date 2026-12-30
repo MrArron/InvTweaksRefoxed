@@ -1,5 +1,7 @@
 package invtweaks.events;
 
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import invtweaks.InvTweaksMod;
 import invtweaks.config.InvTweaksConfig;
 import invtweaks.util.Sorting;
@@ -14,17 +16,12 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.stream.IntStream;
 
-@EventBusSubscriber(modid = InvTweaksMod.MODID)
 public class ServerEvents {
     private ServerEvents() {
     }
@@ -32,9 +29,13 @@ public class ServerEvents {
     private static final Map<Player, EnumMap<InteractionHand, ItemStack>> itemsCache = new WeakHashMap<>();
     private static final Map<Player, Object2IntMap<Item>> usedCache = new WeakHashMap<>();
 
-    @SubscribeEvent
-    public static void onPlayerTick(PlayerTickEvent.Post event) {
-        if (!(event.getEntity() instanceof ServerPlayer player) || !InvTweaksConfig.getPlayerAutoRefill(player)) {
+    public static void register() {
+        ServerTickEvents.END_SERVER_TICK.register(server -> server.getPlayerList().getPlayers().forEach(ServerEvents::onPlayerTick));
+        ServerPlayConnectionEvents.DISCONNECT.register((listener, server) -> InvTweaksConfig.clearPlayer(listener.player));
+    }
+
+    private static void onPlayerTick(ServerPlayer player) {
+        if (!InvTweaksConfig.getPlayerAutoRefill(player)) {
             return;
         }
         EnumMap<InteractionHand, ItemStack> cached = itemsCache.computeIfAbsent(player, k -> new EnumMap<>(InteractionHand.class));
@@ -51,11 +52,6 @@ public class ServerEvents {
                 ucached.put(held.getItem(), player.getStats().getValue(Stats.ITEM_USED.get(held.getItem())));
             }
         }
-    }
-
-    @SubscribeEvent
-    public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
-        InvTweaksConfig.clearPlayer(event.getEntity());
     }
 
     private static void searchForSubstitute(Player ent, InteractionHand hand, ItemStack used) {

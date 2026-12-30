@@ -1,12 +1,12 @@
 package invtweaks.util;
 
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.fml.ModList;
 
 import java.util.List;
 
@@ -15,7 +15,7 @@ public class ThrowAll {
     }
 
     public static boolean isHandledElsewhere() {
-        return ModList.get().isLoaded("inventoryessentials");
+        return FabricLoader.getInstance().isModLoaded("inventoryessentials");
     }
 
     public static boolean execute(Player player, Slot hovered, String screenClass) {

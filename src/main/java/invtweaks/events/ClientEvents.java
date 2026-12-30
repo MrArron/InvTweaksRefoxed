@@ -1,6 +1,20 @@
 package invtweaks.events;
 
-import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ServerboundPlayChannelEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
+import invtweaks.util.ScreenAccess;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.resources.Identifier;
 import invtweaks.InvTweaksMod;
 import invtweaks.config.ContOverride;
 import invtweaks.config.InvTweaksConfig;
@@ -36,17 +50,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.fml.event.config.ModConfigEvent;
-import net.neoforged.neoforge.client.event.RenderHudLayerEvent;
-import net.neoforged.neoforge.client.event.ScreenEvent;
-import net.neoforged.neoforge.client.gui.VanillaHudLayers;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
-import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
-import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 import org.jspecify.annotations.Nullable;
 import java.lang.ref.WeakReference;
@@ -59,9 +62,10 @@ import java.util.WeakHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
-@EventBusSubscriber(modid = InvTweaksMod.MODID, value = Dist.CLIENT)
 public class ClientEvents {
     public static final int MIN_SLOTS = 9;
+    private static final int CONFIG_CHECK_TICKS = 40;
+    private static int ticks;
     private static final int BUTTON_OFFSET = 17;
     private static final int BUTTON_SPACING = 18;
 
@@ -88,9 +92,9 @@ public class ClientEvents {
             return;
         }
         if (ClientUtils.serverHasChannel(PacketSortOrdered.TYPE)) {
-            ClientPacketDistributor.sendToServer(new PacketSortOrdered(isPlayer, screenClass, ClientSortOrder.ranks(player, isPlayer)));
+            ClientPlayNetworking.send(new PacketSortOrdered(isPlayer, screenClass, ClientSortOrder.ranks(player, isPlayer)));
         } else if (ClientUtils.serverConnectionExists()) {
-            ClientPacketDistributor.sendToServer(new PacketSortInv(isPlayer, screenClass));
+            ClientPlayNetworking.send(new PacketSortInv(isPlayer, screenClass));
         } else {
             Sorting.executeSort(player, isPlayer, screenClass, ClientSortOrder.comparator());
         }
@@ -104,7 +108,7 @@ public class ClientEvents {
         if (layout == SortLayout.DEFAULT) {
             requestSort(false, screenClass);
         } else if (ClientUtils.serverHasChannel(PacketSortLayout.TYPE)) {
-            ClientPacketDistributor.sendToServer(new PacketSortLayout(layout == SortLayout.COLUMNS, screenClass, ClientSortOrder.ranks(player, false)));
+            ClientPlayNetworking.send(new PacketSortLayout(layout == SortLayout.COLUMNS, screenClass, ClientSortOrder.ranks(player, false)));
         } else {
             Sorting.executeSort(player, false, screenClass, ClientSortOrder.comparator(), layout);
         }
@@ -139,45 +143,30 @@ public class ClientEvents {
         }
         boolean moveAll = ClientUtils.isQuickStackAllDown();
         if (ClientUtils.serverHasChannel(PacketQuickStack.TYPE)) {
-            ClientPacketDistributor.sendToServer(new PacketQuickStack(fromPlayer, moveAll, screenClass));
+            ClientPlayNetworking.send(new PacketQuickStack(fromPlayer, moveAll, screenClass));
         } else {
             QuickStack.execute(player, fromPlayer, moveAll, screenClass);
         }
     }
 
-    @SubscribeEvent
-    public static void onConfigLoad(ModConfigEvent.Loading event) {
-        markConfigDirty();
+    public static void register() {
+        ClientTickEvents.END_CLIENT_TICK.register(ClientEvents::onClientTick);
+        ClientPlayConnectionEvents.JOIN.register((listener, sender, client) -> client.execute(() -> InvTweaksConfig.setDirty(true)));
+        // The server can list its channels after the join, and only then can it be sent the config
+        ServerboundPlayChannelEvents.REGISTER.register((listener, sender, client, channels) -> client.execute(() -> InvTweaksConfig.setDirty(true)));
+        ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> onScreenInit(screen));
+        HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, Identifier.fromNamespaceAndPath(InvTweaksMod.MODID, "quick_view"), ClientEvents::renderOverlay);
     }
 
-    @SubscribeEvent
-    public static void onConfigReload(ModConfigEvent.Reloading event) {
-        markConfigDirty();
-    }
-
-    private static void markConfigDirty() {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft == null) {
+    private static void onClientTick(Minecraft minecraft) {
+        if (++ticks % CONFIG_CHECK_TICKS == 0 && InvTweaksConfig.CLIENT_CONFIG.reloadIfChanged()) {
             InvTweaksConfig.setDirty(true);
-        } else {
-            minecraft.execute(() -> InvTweaksConfig.setDirty(true));
         }
-    }
-
-    @SubscribeEvent
-    public static void onPlayerTick(PlayerTickEvent.Post event) {
-        if (event.getEntity().level().isClientSide() && InvTweaksConfig.isDirty()) {
+        if (minecraft.player != null && InvTweaksConfig.isDirty()) {
             if (ClientUtils.serverConnectionExists()) {
-                ClientPacketDistributor.sendToServer(InvTweaksConfig.getSyncPacket());
+                ClientPlayNetworking.send(InvTweaksConfig.getSyncPacket());
             }
             InvTweaksConfig.setDirty(false);
-        }
-    }
-
-    @SubscribeEvent
-    public static void onEntityJoin(EntityJoinLevelEvent event) {
-        if (event.getLevel().isClientSide() && event.getEntity() == ClientUtils.safeGetPlayer()) {
-            InvTweaksConfig.setDirty(true);
         }
     }
 
@@ -191,11 +180,20 @@ public class ClientEvents {
                 .orElse(null);
     }
 
-    @SubscribeEvent
-    public static void onScreenEventInit(ScreenEvent.Init.Post event) {
-        if (!(event.getScreen() instanceof AbstractContainerScreen<?> screen) || screen instanceof CreativeModeInventoryScreen) {
+    private static void onScreenInit(Screen opened) {
+        if (!(opened instanceof AbstractContainerScreen<?> screen) || screen instanceof CreativeModeInventoryScreen) {
             return;
         }
+        ScreenEvents.beforeExtract(screen).register((s, graphics) -> onScreenRender(screen));
+        ScreenKeyboardEvents.allowKeyPress(screen).register((s, key) -> !onKeyPressed(screen, key));
+        ScreenMouseEvents.allowMouseClick(screen).register((s, click) -> {
+            ShiftHover.setMouseDown(true);
+            return !onMouseButtonPressed(screen, click);
+        });
+        ScreenMouseEvents.allowMouseRelease(screen).register((s, click) -> {
+            ShiftHover.setMouseDown(false);
+            return true;
+        });
         String screenClass = screen.getClass().getName();
         if (InvTweaksConfig.isDebugEnabled()) {
             InvTweaksMod.LOGGER.info("Opened screen {} with menu {}", screenClass, screen.getMenu().getClass().getName());
@@ -204,7 +202,7 @@ public class ClientEvents {
         Slot playerPlacement = getDefaultButtonPlacement(screen.getMenu().slots, Utils::isPlayerSlot);
         boolean hasPlayerSortButton = playerPlacement != null && InvTweaksConfig.isSortEnabled(true) && InvTweaksConfig.isButtonEnabled(true);
         if (hasPlayerSortButton) {
-            event.addListener(new InvTweaksButtonSort(
+            Screens.getWidgets(screen).add(new InvTweaksButtonSort(
                     screen, playerPlacement.x + BUTTON_OFFSET,
                     playerPlacement.y,
                     btn -> requestSort(true, screenClass)));
@@ -234,22 +232,22 @@ public class ClientEvents {
         if (InvTweaksConfig.isSortEnabled(false)) {
             screensWithExtSort.add(screen);
             if (hasButtonPosition && InvTweaksConfig.isButtonEnabled(false)) {
-                event.addListener(new InvTweaksButtonSort(screen, x, y, btn -> requestSort(false, screenClass)));
+                Screens.getWidgets(screen).add(new InvTweaksButtonSort(screen, x, y, btn -> requestSort(false, screenClass)));
                 hasExtSortButton = true;
             }
             if (player != null && InvTweaksConfig.isButtonEnabled(false)) {
-                addLayoutButtons(event, screen, screenClass, Sorting.SlotGrid.of(Sorting.externalSlots(player, screenClass)));
+                addLayoutButtons(screen, screenClass, Sorting.SlotGrid.of(Sorting.externalSlots(player, screenClass)));
             }
         }
 
         if (hasButtonPosition && InvTweaksConfig.isQuickStackEnabled()) {
-            event.addListener(new InvTweaksButtonQuickStack(
+            Screens.getWidgets(screen).add(new InvTweaksButtonQuickStack(
                     screen, x,
                     y + (hasExtSortButton ? BUTTON_SPACING : 0),
                     false,
                     btn -> requestQuickStack(false, screenClass)));
             if (playerPlacement != null) {
-                event.addListener(new InvTweaksButtonQuickStack(
+                Screens.getWidgets(screen).add(new InvTweaksButtonQuickStack(
                         screen, playerPlacement.x + BUTTON_OFFSET,
                         playerPlacement.y + (hasPlayerSortButton ? BUTTON_SPACING : 0),
                         true,
@@ -258,52 +256,35 @@ public class ClientEvents {
         }
     }
 
-    private static void addLayoutButtons(ScreenEvent.Init.Post event, AbstractContainerScreen<?> screen, String screenClass, Sorting.@Nullable SlotGrid grid) {
+    private static void addLayoutButtons(AbstractContainerScreen<?> screen, String screenClass, Sorting.@Nullable SlotGrid grid) {
         if (grid == null || grid.cols() < LAYOUT_BUTTON_MIN_COLUMNS || grid.slots().getFirst().y < LAYOUT_BUTTON_MIN_TITLE_HEIGHT) {
             return;
         }
         Slot topRight = grid.slots().get(grid.cols() - 1);
         int x = topRight.x + 16 - InvTweaksButtonLayout.SIZE;
         int y = topRight.y - InvTweaksButtonLayout.SIZE - 2;
-        event.addListener(new InvTweaksButtonLayout(screen, x - InvTweaksButtonLayout.SIZE - 2, y, SortLayout.COLUMNS,
+        Screens.getWidgets(screen).add(new InvTweaksButtonLayout(screen, x - InvTweaksButtonLayout.SIZE - 2, y, SortLayout.COLUMNS,
                 btn -> requestLayoutSort(SortLayout.COLUMNS, screenClass)));
-        event.addListener(new InvTweaksButtonLayout(screen, x, y, SortLayout.ROWS,
+        Screens.getWidgets(screen).add(new InvTweaksButtonLayout(screen, x, y, SortLayout.ROWS,
                 btn -> requestLayoutSort(SortLayout.ROWS, screenClass)));
     }
 
-    @SubscribeEvent
-    public static void onScreenRender(ScreenEvent.Render.Pre event) {
+    private static void onScreenRender(AbstractContainerScreen<?> screen) {
         LocalPlayer player = Minecraft.getInstance().player;
-        if (player == null || !InvTweaksConfig.isShiftHoverEnabled()
-                || !(event.getScreen() instanceof AbstractContainerScreen<?> screen) || screen instanceof CreativeModeInventoryScreen) {
+        if (player == null || !InvTweaksConfig.isShiftHoverEnabled()) {
             return;
         }
         boolean suspended = player.isSpectator() || screen.getFocused() instanceof EditBox || isJEIKeyboardActive.getAsBoolean();
         ShiftHover.update(screen, player, suspended);
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void onAnyMouseButtonPressed(ScreenEvent.MouseButtonPressed.Pre event) {
-        ShiftHover.setMouseDown(true);
-    }
-
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void onAnyMouseButtonReleased(ScreenEvent.MouseButtonReleased.Pre event) {
-        ShiftHover.setMouseDown(false);
-    }
-
-    @SubscribeEvent
-    public static void onKeyPressed(ScreenEvent.KeyPressed.Pre event) {
-        if (!(event.getScreen() instanceof AbstractContainerScreen<?> screen)
-                || screen instanceof CreativeModeInventoryScreen
-                || screen.getFocused() instanceof EditBox
-                || isJEIKeyboardActive.getAsBoolean()) {
-            return;
+    /** @return whether the key press was used up */
+    private static boolean onKeyPressed(AbstractContainerScreen<?> screen, KeyEvent keyEvent) {
+        if (screen.getFocused() instanceof EditBox || isJEIKeyboardActive.getAsBoolean()) {
+            return false;
         }
         String screenClass = screen.getClass().getName();
-        KeyEvent keyEvent = event.getKeyEvent();
-        InputConstants.Key key = InputConstants.getKey(keyEvent);
-        Slot hovered = screen.getRawHoveredSlot();
+        Slot hovered = ScreenAccess.hoveredSlot(screen);
 
         if (InvTweaksConfig.isThrowAllEnabled()
                 && !ThrowAll.isHandledElsewhere()
@@ -311,50 +292,47 @@ public class ClientEvents {
                 && Minecraft.getInstance().options.keyDrop.matches(keyEvent)) {
             Player player = Minecraft.getInstance().player;
             if (hovered != null && player != null && ThrowAll.execute(player, hovered, screenClass)) {
-                event.setCanceled(true);
-                return;
+                return true;
             }
         }
-        if (InvTweaksConfig.isSortEnabled(true) && KeyMappings.SORT_PLAYER.isActiveAndMatches(key)) {
+        if (InvTweaksConfig.isSortEnabled(true) && KeyMappingHelper.isActiveAndMatches(KeyMappings.SORT_PLAYER, keyEvent)) {
             requestSortFromInput(true, screenClass);
         }
-        if (InvTweaksConfig.isSortEnabled(false) && screensWithExtSort.contains(screen) && KeyMappings.SORT_INVENTORY.isActiveAndMatches(key)) {
+        if (InvTweaksConfig.isSortEnabled(false) && screensWithExtSort.contains(screen) && KeyMappingHelper.isActiveAndMatches(KeyMappings.SORT_INVENTORY, keyEvent)) {
             requestSortFromInput(false, screenClass);
         }
-        if (hovered != null && KeyMappings.SORT_EITHER.isActiveAndMatches(key)) {
+        if (hovered != null && KeyMappingHelper.isActiveAndMatches(KeyMappings.SORT_EITHER, keyEvent)) {
             boolean isPlayerSort = Utils.isPlayerSlot(hovered);
             if (InvTweaksConfig.isSortEnabled(isPlayerSort) && (isPlayerSort || screensWithExtSort.contains(screen))) {
                 requestSortFromInput(isPlayerSort, screenClass);
             }
         }
+        return false;
     }
 
-    @SubscribeEvent
-    public static void onMouseButtonPressed(ScreenEvent.MouseButtonPressed.Pre event) {
-        if (!(event.getScreen() instanceof AbstractContainerScreen<?> screen) || screen instanceof CreativeModeInventoryScreen) {
-            return;
+    /** @return whether the click was used up */
+    private static boolean onMouseButtonPressed(AbstractContainerScreen<?> screen, MouseButtonEvent click) {
+        if (!KeyMappingHelper.isActiveAndMatches(KeyMappings.SORT_EITHER, click)) {
+            return false;
         }
-        if (!KeyMappings.SORT_EITHER.getKeyConflictContext().isActive() || !KeyMappings.SORT_EITHER.matchesMouse(event.getMouseButtonEvent())) {
-            return;
-        }
-        Slot slot = screen.getRawHoveredSlot();
+        Slot slot = ScreenAccess.hoveredSlot(screen);
         if (slot == null) {
-            return;
+            return false;
         }
         LocalPlayer player = Minecraft.getInstance().player;
         if (player != null && player.hasInfiniteMaterials() && slot.hasItem()) {
-            return;
+            return false;
         }
         boolean isPlayerSort = Utils.isPlayerSlot(slot);
         if (InvTweaksConfig.isSortEnabled(isPlayerSort) && (isPlayerSort || screensWithExtSort.contains(screen))) {
             requestSortFromInput(isPlayerSort, screen.getClass().getName());
-            event.setCanceled(true);
+            return true;
         }
+        return false;
     }
 
-    @SubscribeEvent
-    public static void renderOverlay(RenderHudLayerEvent.Post event) {
-        if (!event.getName().equals(VanillaHudLayers.HOTBAR) || !InvTweaksConfig.isQuickViewEnabled()) {
+    private static void renderOverlay(GuiGraphicsExtractor graphics) {
+        if (!InvTweaksConfig.isQuickViewEnabled()) {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
@@ -383,7 +361,7 @@ public class ClientEvents {
         int y = minecraft.getWindow().getGuiScaledHeight() - 16 - 3;
         int x = player.getMainArm() == HumanoidArm.RIGHT ? centerX + 91 + 10 : centerX - 91 - 26;
         ItemStack toRender = held.copyWithCount(itemCount);
-        event.getGuiGraphics().item(player, toRender, x, y, 0);
-        event.getGuiGraphics().itemDecorations(minecraft.font, toRender, x, y);
+        graphics.item(player, toRender, x, y, 0);
+        graphics.itemDecorations(minecraft.font, toRender, x, y);
     }
 }

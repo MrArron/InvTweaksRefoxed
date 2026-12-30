@@ -18,11 +18,6 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.sound.PlaySoundEvent;
 
 import java.util.HashMap;
 import java.util.Iterator;
@@ -35,7 +30,6 @@ import java.util.stream.IntStream;
  * The server announces a broken tool just before it empties the slot, and the client answers that by playing the
  * tool's break sound at the player. That tells a broken tool apart from one that was dropped or moved.
  */
-@EventBusSubscriber(modid = InvTweaksMod.MODID, value = Dist.CLIENT)
 public class ClientToolRefill {
     private static final int EXPIRY_TICKS = 40;
     private static final double SAME_POSITION = 0.01;
@@ -48,10 +42,8 @@ public class ClientToolRefill {
     private ClientToolRefill() {
     }
 
-    @SubscribeEvent
-    public static void onPlaySound(PlaySoundEvent event) {
+    public static void onPlaySound(SoundInstance sound) {
         LocalPlayer player = Minecraft.getInstance().player;
-        SoundInstance sound = event.getOriginalSound();
         if (player == null || sound == null || player.distanceToSqr(sound.getX(), sound.getY(), sound.getZ()) > SAME_POSITION) {
             return;
         }
@@ -65,12 +57,10 @@ public class ClientToolRefill {
         }
     }
 
-    @SubscribeEvent
-    public static void onClientTick(ClientTickEvent.Post event) {
+    public static void onClientTick(Minecraft minecraft) {
         if (brokenSlots.isEmpty()) {
             return;
         }
-        Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
         if (player == null || minecraft.gameMode == null || !player.isAlive() || player.isSpectator()
                 || !InvTweaksConfig.getPlayerAutoRefill(player) || ClientUtils.serverConnectionExists()) {
@@ -107,7 +97,7 @@ public class ClientToolRefill {
             return;
         }
         player.inventoryMenu.slots.stream()
-                .filter(slot -> Utils.isPlayerSlot(slot) && slot.getSlotIndex() == source)
+                .filter(slot -> Utils.isPlayerSlot(slot) && slot.getContainerSlot() == source)
                 .mapToInt(slot -> slot.index)
                 .findFirst()
                 .ifPresent(index -> gameMode.handleContainerInput(player.inventoryMenu.containerId, index, target, ContainerInput.SWAP, player));
